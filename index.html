@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Rapido Tracker"/>
+<meta name="theme-color" content="#ff6b35"/>
+<title>🛵 Rapido Tracker</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  body{background:#0a0a0f;font-family:'Courier New',monospace;color:#e8e8f0;overscroll-behavior:none;}
+  input,select,button{font-family:'Courier New',monospace;}
+  input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;}
+  @keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+  .screen{animation:fadeIn 0.3s ease;}
+  ::-webkit-scrollbar{width:4px;} ::-webkit-scrollbar-track{background:#111;} ::-webkit-scrollbar-thumb{background:#333;border-radius:2px;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const EXPENSE_CATEGORIES = [
+  { id:"fuel",        label:"⛽ Fuel",           color:"#ff6b35" },
+  { id:"maintenance", label:"🔧 Maintenance",     color:"#ffd23f" },
+  { id:"food",        label:"🍱 Food",            color:"#06ffa5" },
+  { id:"mobile",      label:"📱 Mobile Recharge", color:"#00b4d8" },
+  { id:"parking",     label:"🅿️ Parking",        color:"#c77dff" },
+  { id:"toll",        label:"🛣️ Toll",           color:"#ff9f1c" },
+  { id:"insurance",   label:"🛡️ Insurance",      color:"#4cc9f0" },
+  { id:"other",       label:"📦 Other",           color:"#adb5bd" },
+];
+const PROFIT_PRESETS  = [5000,8000,10000,12000,15000,18000,20000,25000,30000];
+const SAVINGS_PRESETS = [2000,3000,5000,7000,10000,15000,20000];
+
+const today          = () => new Date().toISOString().split("T")[0];
+const formatCurrency = (n) => "₹" + Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2});
+const getMonthKey    = (d) => d.slice(0,7);
+const simpleHash     = (str) => { let h=0; for(let i=0;i<str.length;i++){h=Math.imul(31,h)+str.charCodeAt(i)|0;} return h.toString(36); };
+const ls             = (k,fb) => { try{const v=localStorage.getItem(k); return v?JSON.parse(v):fb;}catch{return fb;} };
+
+// ── AUTH ──────────────────────────────────────────────────────
+function AuthScreen({onAuth}){
+  const stored  = ls("rapido_user",null);
+  const isSetup = !stored;
+  const [username,setUsername]   = useState("");
+  const [password,setPassword]   = useState("");
+  const [confirmPw,setConfirmPw] = useState("");
+  const [showPw,setShowPw]       = useState(false);
+  const [showCf,setShowCf]       = useState(false);
+  const [error,setError]         = useState("");
+  const [shake,setShake]         = useState(false);
+
+  const triggerShake = (msg) => { setError(msg);setShake(true);setTimeout(()=>setShake(false),500); };
+
+  const handleSetup = () => {
+    if(!username.trim())           return triggerShake("Please enter a username");
+    if(username.trim().length<3)   return triggerShake("Username must be at least 3 characters");
+    if(password.length<4)          return triggerShake("Password must be at least 4 characters");
+    if(password!==confirmPw)       return triggerShake("Passwords do not match");
+    localStorage.setItem("rapido_user",JSON.stringify({username:username.trim(),hash:simpleHash(password)}));
+    onAuth(username.trim());
+  };
+  const handleLogin = () => {
+    if(!username.trim()||!password)  return triggerShake("Enter username and password");
+    if(username.trim().toLowerCase()!==stored.username.toLowerCase()) return triggerShake("Incorrect username");
+    if(simpleHash(password)!==stored.hash) return triggerShake("Incorrect password");
+    onAuth(stored.username);
+  };
+
+  const inp = {width:"100%",background:"#0d0d1a",border:"1px solid #333",borderRadius:10,padding:"13px 14px",color:"#e8e8f0",fontSize:15,outline:"none"};
+  return (
+    <div className="screen" style={{minHeight:"100vh",background:"#0a0a0f",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:20}}>
+      <div style={{textAlign:"center",marginBottom:32}}>
+        <div style={{fontSize:56,marginBottom:8}}>🛵</div>
+        <div style={{fontSize:24,fontWeight:900,background:"linear-gradient(135deg,#ff6b35,#ffd23f)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",letterSpacing:2}}>RAPIDO TRACKER</div>
+        <div style={{fontSize:11,color:"#555",letterSpacing:3,marginTop:4}}>INCOME · EXPENSE · PROFIT</div>
+      </div>
+      <div style={{width:"100%",maxWidth:380,background:"#111118",border:"1px solid #222",borderRadius:18,padding:24,animation:shake?"shake 0.4s ease":"none"}}>
+        <div style={{fontSize:16,fontWeight:900,color:"#e8e8f0",marginBottom:6}}>{isSetup?"👋 Create Account":"🔐 Welcome Back"}</div>
+        <div style={{fontSize:11,color:"#555",marginBottom:20}}>{isSetup?"Set your username & password once":`Login as ${stored?.username}`}</div>
+
+        <div style={{marginBottom:14}}>
+          <label style={{fontSize:10,color:"#888",display:"block",marginBottom:5,letterSpacing:1}}>👤 USERNAME</label>
+          <input type="text" placeholder={isSetup?"Choose a username":stored?.username} value={username}
+            onChange={e=>{setUsername(e.target.value);setError("");}}
+            onKeyDown={e=>e.key==="Enter"&&(isSetup?handleSetup():handleLogin())}
+            style={inp} autoComplete="off"/>
+        </div>
+        <div style={{marginBottom:isSetup?14:20}}>
+          <label style={{fontSize:10,color:"#888",display:"block",marginBottom:5,letterSpacing:1}}>🔒 PASSWORD</label>
+          <div style={{position:"relative"}}>
+            <input type={showPw?"text":"password"} placeholder={isSetup?"Create password (min 4 chars)":"Enter password"} value={password}
+              onChange={e=>{setPassword(e.target.value);setError("");}}
+              onKeyDown={e=>e.key==="Enter"&&(isSetup?handleSetup():handleLogin())}
+              style={{...inp,paddingRight:44}} autoComplete="new-password"/>
+            <button onClick={()=>setShowPw(v=>!v)} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",color:"#666",cursor:"pointer",fontSize:16}}>{showPw?"🙈":"👁"}</button>
+          </div>
+        </div>
+        {isSetup&&(
+          <div style={{marginBottom:20}}>
+            <label style={{fontSize:10,color:"#888",display:"block",marginBottom:5,letterSpacing:1}}>🔒 CONFIRM PASSWORD</label>
+            <div style={{position:"relative"}}>
+              <input type={showCf?"text":"password"} placeholder="Re-enter password" value={confirmPw}
+                onChange={e=>{setConfirmPw(e.target.value);setError("");}}
+                onKeyDown={e=>e.key==="Enter"&&handleSetup()}
+                style={{...inp,paddingRight:44}} autoComplete="new-password"/>
+              <button onClick={()=>setShowCf(v=>!v)} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",color:"#666",cursor:"pointer",fontSize:16}}>{showCf?"🙈":"👁"}</button>
+            </div>
+          </div>
+        )}
+        {error&&<div style={{background:"#ff444422",border:"1px solid #ff444466",borderRadius:8,padding:"9px 12px",marginBottom:14,fontSize:12,color:"#ff6b6b",textAlign:"center"}}>⚠️ {error}</div>}
+        <button onClick={isSetup?handleSetup:handleLogin}
+          style={{width:"100%",padding:"14px",background:"linear-gradient(135deg,#ff6b35,#ffd23f)",color:"#0a0a0f",border:"none",borderRadius:12,fontWeight:900,fontSize:15,cursor:"pointer",letterSpacing:1}}>
+          {isSetup?"🚀 CREATE ACCOUNT":"🔐 LOGIN"}
+        </button>
+        {isSetup&&<div style={{fontSize:10,color:"#444",textAlign:"center",marginTop:14,lineHeight:1.6}}>Your data stays on this device only.<br/>Username & password saved locally.</div>}
+      </div>
+    </div>
+  );
+}
+
+// ── MAIN ─────────────────────────────────────────────────────
+function App(){
+  const [authUser,setAuthUser] = useState(()=>sessionStorage.getItem("rapido_session")||null);
+  const handleAuth   = (u) => { sessionStorage.setItem("rapido_session",u); setAuthUser(u); };
+  const handleLogout = ()  => { sessionStorage.removeItem("rapido_session"); setAuthUser(null); };
+  if(!authUser) return <AuthScreen onAuth={handleAuth}/>;
+  return <TrackerApp username={authUser} onLogout={handleLogout}/>;
+}
+
+// ── TRACKER APP ───────────────────────────────────────────────
+function TrackerApp({username,onLogout}){
+  const [tab,setTab]                   = useState("dashboard");
+  const [selectedDate,setSelectedDate] = useState(today());
+  const [entries,setEntries]           = useState(()=>ls("rapido_entries",{}));
+  const [targets,setTargets]           = useState(()=>ls("rapido_targets",{}));
+  const [deposits,setDeposits]         = useState(()=>ls("rapido_deposits",[]));
+  const [savingsGoals,setSavingsGoals] = useState(()=>ls("rapido_savings_goals",{}));
+  const [savingsEntries,setSavingsEntries] = useState(()=>ls("rapido_savings_entries",[]));
+
+  const emptyForm = () => ({income:"",rides:"",upi:"",cash:"",expenses:Object.fromEntries(EXPENSE_CATEGORIES.map(c=>[c.id,""]))});
+  const [form,setForm]           = useState(emptyForm());
+  const [targetForm,setTargetForm]   = useState({daily:"",monthly:"",customMonthly:""});
+  const [depositForm,setDepositForm] = useState({amount:"",note:"",date:today()});
+  const [sgForm,setSgForm]           = useState({name:"",target:"",customTarget:"",deadline:""});
+  const [saForm,setSaForm]           = useState({goalId:"",amount:"",note:"",date:today()});
+
+  const [saved,setSaved]             = useState(false);
+  const [depSaved,setDepSaved]       = useState(false);
+  const [savSaved,setSavSaved]       = useState(false);
+  const [showTgtModal,setShowTgtModal]   = useState(false);
+  const [showSgModal,setShowSgModal]     = useState(false);
+  const [showLogout,setShowLogout]       = useState(false);
+  const [sgTab,setSgTab]                 = useState("goals");
+
+  useEffect(()=>{localStorage.setItem("rapido_entries",JSON.stringify(entries));},[entries]);
+  useEffect(()=>{localStorage.setItem("rapido_targets",JSON.stringify(targets));},[targets]);
+  useEffect(()=>{localStorage.setItem("rapido_deposits",JSON.stringify(deposits));},[deposits]);
+  useEffect(()=>{localStorage.setItem("rapido_savings_goals",JSON.stringify(savingsGoals));},[savingsGoals]);
+  useEffect(()=>{localStorage.setItem("rapido_savings_entries",JSON.stringify(savingsEntries));},[savingsEntries]);
+
+  useEffect(()=>{
+    const e=entries[selectedDate]||{};
+    setForm({income:e.income||"",rides:e.rides||"",upi:e.upi||"",cash:e.cash||"",
+      expenses:Object.fromEntries(EXPENSE_CATEGORIES.map(c=>[c.id,e.expenses?.[c.id]||""]))});
+  },[selectedDate,entries]);
+
+  const currentMonth = getMonthKey(selectedDate);
+  const monthTarget  = targets[currentMonth]||{};
+
+  const dayData = (date) => {
+    const e=entries[date]||{};
+    const totalExp=EXPENSE_CATEGORIES.reduce((s,c)=>s+Number(e.expenses?.[c.id]||0),0);
+    const income=Number(e.income||0);
+    return {income,totalExp,profit:income-totalExp,rides:Number(e.rides||0),expenses:e.expenses||{},upi:Number(e.upi||0),cash:Number(e.cash||0)};
+  };
+  const monthData = (mk) => Object.keys(entries).filter(d=>d.startsWith(mk)).reduce((acc,d)=>{
+    const dd=dayData(d);
+    acc.income+=dd.income;acc.totalExp+=dd.totalExp;acc.profit+=dd.profit;
+    acc.rides+=dd.rides;acc.upi+=dd.upi;acc.cash+=dd.cash;acc.days++;
+    EXPENSE_CATEGORIES.forEach(c=>{acc.expBreakdown[c.id]=(acc.expBreakdown[c.id]||0)+Number(dd.expenses[c.id]||0);});
+    return acc;
+  },{income:0,totalExp:0,profit:0,rides:0,upi:0,cash:0,days:0,expBreakdown:{}});
+
+  const monthDeps   = (mk) => deposits.filter(d=>d.date.startsWith(mk));
+  const totalDep    = (mk) => monthDeps(mk).reduce((s,d)=>s+Number(d.amount),0);
+  const goalSaved   = (id) => savingsEntries.filter(e=>e.goalId===id).reduce((s,e)=>s+Number(e.amount),0);
+  const allSaved    = ()   => savingsEntries.reduce((s,e)=>s+Number(e.amount),0);
+
+  const saveEntry = () => {
+    setEntries(p=>({...p,[selectedDate]:{income:form.income,rides:form.rides,upi:form.upi,cash:form.cash,expenses:form.expenses}}));
+    setSaved(true);setTimeout(()=>setSaved(false),2000);
+  };
+  const saveTarget = () => {
+    const m=targetForm.monthly==="custom"?targetForm.customMonthly:targetForm.monthly;
+    if(!m)return;
+    setTargets(p=>({...p,[currentMonth]:{daily:targetForm.daily,monthly:m}}));
+    setTargetForm({daily:"",monthly:"",customMonthly:""});setShowTgtModal(false);
+  };
+  const addDeposit = () => {
+    if(!depositForm.amount)return;
+    setDeposits(p=>[...p,{id:Date.now(),...depositForm}]);
+    setDepositForm({amount:"",note:"",date:today()});setDepSaved(true);setTimeout(()=>setDepSaved(false),2000);
+  };
+  const delDeposit = (id) => setDeposits(p=>p.filter(d=>d.id!==id));
+  const createGoal = () => {
+    const t=sgForm.target==="custom"?sgForm.customTarget:sgForm.target;
+    if(!sgForm.name||!t)return;
+    const id="g_"+Date.now();
+    setSavingsGoals(p=>({...p,[id]:{id,name:sgForm.name,target:t,deadline:sgForm.deadline,createdAt:today()}}));
+    setSgForm({name:"",target:"",customTarget:"",deadline:""});setShowSgModal(false);
+  };
+  const addSaving = () => {
+    if(!saForm.goalId||!saForm.amount)return;
+    setSavingsEntries(p=>[...p,{id:Date.now(),...saForm}]);
+    setSaForm(p=>({...p,amount:"",note:""}));setSavSaved(true);setTimeout(()=>setSavSaved(false),2000);
+  };
+  const delGoal = (id) => { setSavingsGoals(p=>{const n={...p};delete n[id];return n;}); setSavingsEntries(p=>p.filter(e=>e.goalId!==id)); };
+
+  const tStats = dayData(selectedDate);
+  const mStats = monthData(currentMonth);
+  const mDep   = totalDep(currentMonth);
+  const mNet   = mStats.profit - mDep;
+  const mPct   = monthTarget.monthly?Math.min(100,(mStats.profit/Number(monthTarget.monthly))*100):null;
+  const dPct   = monthTarget.daily  ?Math.min(100,(tStats.profit/Number(monthTarget.daily))*100):null;
+  const upiPct = tStats.income>0?Math.round((tStats.upi/tStats.income)*100):0;
+  const mUpiPct= mStats.income>0?Math.round((mStats.upi/mStats.income)*100):0;
+  const last7  = Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(6-i));return d.toISOString().split("T")[0];});
+  const maxP   = Math.max(...last7.map(d=>Math.max(dayData(d).profit,1)),1);
+  const goals  = Object.values(savingsGoals);
+
+  // ── SMART DAILY TARGET ──
+  const smartDaily = (() => {
+    if(!monthTarget.monthly) return null;
+    const now       = new Date();
+    const monthEnd  = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate(); // days in month
+    const todayDate = now.getDate();
+    const daysLeft  = monthEnd - todayDate + 1; // including today
+    const remaining = Number(monthTarget.monthly) - mStats.profit;
+    const needed    = remaining > 0 ? Math.ceil(remaining / daysLeft) : 0;
+    const todayProfit = tStats.profit;
+    const pct       = needed > 0 ? Math.min(100, (todayProfit / needed) * 100) : 100;
+    const gap       = needed - todayProfit;
+    return { needed, todayProfit, pct, gap, daysLeft, remaining, monthEnd, todayDate };
+  })();
+
+  const S = {
+    card:{background:"#111118",border:"1px solid #222",borderRadius:12,padding:"14px"},
+    inp:{width:"100%",background:"#0a0a0f",border:"1px solid #333",borderRadius:8,padding:"10px 12px",color:"#e8e8f0",fontSize:14,outline:"none"},
+    lbl:{fontSize:10,color:"#888",display:"block",marginBottom:4,letterSpacing:1},
+    sec:{fontSize:12,letterSpacing:1,marginBottom:10},
+    btn:(bg,c="#0a0a0f")=>({width:"100%",padding:"14px",background:bg,color:c,border:"none",borderRadius:12,fontWeight:900,fontSize:14,cursor:"pointer",letterSpacing:1}),
+    pBtn:(active,color="#ff6b35")=>({padding:"10px 4px",border:`2px solid ${active?color:"#333"}`,borderRadius:8,background:active?color+"22":"#0a0a0f",color:active?color:"#aaa",fontWeight:700,fontSize:12,cursor:"pointer"}),
+  };
+
+  const Modal = ({show,onClose,title,color,children}) => !show?null:(
+    <div style={{position:"fixed",inset:0,background:"#000000cc",zIndex:999,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+      <div style={{background:"#111118",border:`1px solid ${color}`,borderRadius:16,padding:20,width:"100%",maxWidth:420,maxHeight:"90vh",overflowY:"auto"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+          <div style={{fontSize:14,fontWeight:900,color,letterSpacing:1}}>{title}</div>
+          <button onClick={onClose} style={{background:"none",border:"none",color:"#888",fontSize:20,cursor:"pointer"}}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{minHeight:"100vh",background:"#0a0a0f",color:"#e8e8f0"}}>
+
+      {/* HEADER */}
+      <div style={{background:"linear-gradient(135deg,#ff6b35,#f7c59f)",padding:"14px 16px",position:"sticky",top:0,zIndex:100,boxShadow:"0 4px 30px rgba(255,107,53,0.4)"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <div style={{fontSize:26}}>🛵</div>
+            <div>
+              <div style={{fontSize:17,fontWeight:900,color:"#0a0a0f",letterSpacing:1}}>RAPIDO TRACKER</div>
+              <div style={{fontSize:9,color:"#3a1a0a",letterSpacing:2}}>👤 {username.toUpperCase()}</div>
+            </div>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            {monthTarget.monthly?(
+              <div onClick={()=>setShowTgtModal(true)} style={{background:"#0a0a0f33",borderRadius:8,padding:"5px 10px",cursor:"pointer",textAlign:"right"}}>
+                <div style={{fontSize:8,color:"#3a1a0a",letterSpacing:1}}>TARGET</div>
+                <div style={{fontSize:13,fontWeight:900,color:"#0a0a0f"}}>{formatCurrency(monthTarget.monthly)}</div>
+              </div>
+            ):(
+              <button onClick={()=>setShowTgtModal(true)} style={{background:"#0a0a0f",border:"none",borderRadius:8,padding:"7px 10px",cursor:"pointer",color:"#ff6b35",fontWeight:900,fontSize:10}}>🎯 TARGET</button>
+            )}
+            <button onClick={()=>setShowLogout(true)} style={{background:"#0a0a0f44",border:"1px solid #0a0a0f33",borderRadius:8,padding:"7px 10px",cursor:"pointer",color:"#0a0a0f",fontWeight:900,fontSize:14}}>⏻</button>
+          </div>
+        </div>
+      </div>
+
+      {/* LOGOUT CONFIRM */}
+      <Modal show={showLogout} onClose={()=>setShowLogout(false)} title="" color="#ff4444">
+        <div style={{textAlign:"center",paddingBottom:8}}>
+          <div style={{fontSize:36,marginBottom:12}}>🔐</div>
+          <div style={{fontSize:16,fontWeight:900,marginBottom:6}}>Log Out?</div>
+          <div style={{fontSize:12,color:"#666",marginBottom:20}}>You'll need to login again.</div>
+          <div style={{display:"flex",gap:10}}>
+            <button onClick={()=>setShowLogout(false)} style={{flex:1,padding:"12px",background:"#222",border:"1px solid #333",borderRadius:10,color:"#aaa",fontWeight:700,fontSize:13,cursor:"pointer"}}>Cancel</button>
+            <button onClick={onLogout} style={{flex:1,padding:"12px",background:"linear-gradient(135deg,#ff4444,#ff6b35)",border:"none",borderRadius:10,color:"#fff",fontWeight:900,fontSize:13,cursor:"pointer"}}>Log Out</button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* TARGET MODAL */}
+      <Modal show={showTgtModal} onClose={()=>setShowTgtModal(false)} title="🎯 SET MONTHLY TARGET" color="#ff6b35">
+        <div style={{fontSize:11,color:"#888",marginBottom:10}}>
+          {new Date(selectedDate).toLocaleDateString("en",{month:"long",year:"numeric"}).toUpperCase()}
+          {monthTarget.monthly&&<span style={{color:"#ff6b35",marginLeft:8}}>Current: {formatCurrency(monthTarget.monthly)}</span>}
+        </div>
+        <div style={{fontSize:11,color:"#aaa",marginBottom:8,letterSpacing:1}}>SELECT MONTHLY PROFIT TARGET</div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginBottom:14}}>
+          {PROFIT_PRESETS.map(p=>(
+            <button key={p} onClick={()=>setTargetForm(f=>({...f,monthly:String(p),customMonthly:""}))} style={S.pBtn(targetForm.monthly===String(p))}>
+              ₹{(p/1000).toFixed(0)}K
+            </button>
+          ))}
+          <button onClick={()=>setTargetForm(f=>({...f,monthly:"custom"}))} style={S.pBtn(targetForm.monthly==="custom","#ffd23f")}>✏️ Custom</button>
+        </div>
+        {targetForm.monthly==="custom"&&(
+          <div style={{marginBottom:12}}>
+            <label style={S.lbl}>CUSTOM AMOUNT (₹)</label>
+            <input type="number" placeholder="e.g. 22000" value={targetForm.customMonthly} onChange={e=>setTargetForm(f=>({...f,customMonthly:e.target.value}))} style={{...S.inp,color:"#ffd23f",fontWeight:700,fontSize:16}}/>
+          </div>
+        )}
+        <div style={{marginBottom:16}}>
+          <label style={S.lbl}>DAILY TARGET (₹) — OPTIONAL</label>
+          <input type="number" placeholder={monthTarget.daily||"e.g. 800"} value={targetForm.daily} onChange={e=>setTargetForm(f=>({...f,daily:e.target.value}))} style={{...S.inp,color:"#06ffa5",fontWeight:700}}/>
+        </div>
+        <button onClick={saveTarget} disabled={!targetForm.monthly||(targetForm.monthly==="custom"&&!targetForm.customMonthly)}
+          style={{...S.btn("linear-gradient(135deg,#ff6b35,#ffd23f)"),opacity:(!targetForm.monthly||(targetForm.monthly==="custom"&&!targetForm.customMonthly))?0.4:1}}>
+          🎯 CONFIRM TARGET
+        </button>
+      </Modal>
+
+      {/* SAVINGS GOAL MODAL */}
+      <Modal show={showSgModal} onClose={()=>setShowSgModal(false)} title="💰 NEW SAVINGS GOAL" color="#a78bfa">
+        <div style={{marginBottom:12}}>
+          <label style={S.lbl}>GOAL NAME</label>
+          <input type="text" placeholder="e.g. New Phone, Emergency Fund..." value={sgForm.name} onChange={e=>setSgForm(f=>({...f,name:e.target.value}))} style={S.inp}/>
+        </div>
+        <div style={{fontSize:11,color:"#aaa",marginBottom:8,letterSpacing:1}}>SELECT TARGET AMOUNT</div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginBottom:14}}>
+          {SAVINGS_PRESETS.map(p=>(
+            <button key={p} onClick={()=>setSgForm(f=>({...f,target:String(p),customTarget:""}))} style={S.pBtn(sgForm.target===String(p),"#a78bfa")}>
+              ₹{p>=1000?(p/1000).toFixed(0)+"K":p}
+            </button>
+          ))}
+          <button onClick={()=>setSgForm(f=>({...f,target:"custom"}))} style={S.pBtn(sgForm.target==="custom","#ffd23f")}>✏️ Custom</button>
+        </div>
+        {sgForm.target==="custom"&&(
+          <div style={{marginBottom:12}}>
+            <label style={S.lbl}>CUSTOM TARGET (₹)</label>
+            <input type="number" placeholder="e.g. 35000" value={sgForm.customTarget} onChange={e=>setSgForm(f=>({...f,customTarget:e.target.value}))} style={{...S.inp,color:"#a78bfa",fontWeight:700,fontSize:16}}/>
+          </div>
+        )}
+        <div style={{marginBottom:16}}>
+          <label style={S.lbl}>TARGET DATE (OPTIONAL)</label>
+          <input type="date" value={sgForm.deadline} onChange={e=>setSgForm(f=>({...f,deadline:e.target.value}))} style={S.inp}/>
+        </div>
+        <button onClick={createGoal} disabled={!sgForm.name||!sgForm.target||(sgForm.target==="custom"&&!sgForm.customTarget)}
+          style={{...S.btn("linear-gradient(135deg,#a78bfa,#7c3aed)","#fff"),opacity:(!sgForm.name||!sgForm.target||(sgForm.target==="custom"&&!sgForm.customTarget))?0.4:1}}>
+          💰 CREATE GOAL
+        </button>
+      </Modal>
+
+      {/* TAB NAV */}
+      <div style={{display:"flex",background:"#111118",borderBottom:"1px solid #222"}}>
+        {[{id:"dashboard",label:"📊"},{id:"entry",label:"✏️ Entry"},{id:"bank",label:"🏦 Bank"},{id:"savings",label:"💰 Save"},{id:"monthly",label:"📅 Month"}].map(t=>(
+          <button key={t.id} onClick={()=>setTab(t.id)} style={{flex:1,padding:"11px 2px",border:"none",cursor:"pointer",fontSize:10,fontWeight:700,letterSpacing:0.3,background:tab===t.id?"#1a1a2e":"transparent",color:tab===t.id?"#ff6b35":"#666",borderBottom:tab===t.id?"2px solid #ff6b35":"2px solid transparent"}}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{padding:"16px",maxWidth:480,margin:"0 auto",paddingBottom:32}}>
+
+        {/* ═══ DASHBOARD ═══ */}
+        {tab==="dashboard"&&(
+          <div className="screen">
+            <div style={{display:"flex",gap:8,marginBottom:14}}>
+              <input type="date" value={selectedDate} onChange={e=>setSelectedDate(e.target.value)} style={{...S.inp,flex:1}}/>
+              <button onClick={()=>setSelectedDate(today())} style={{background:"#ff6b35",color:"#fff",border:"none",borderRadius:8,padding:"10px 14px",cursor:"pointer",fontWeight:700,fontSize:12}}>TODAY</button>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+              {[
+                {label:"Income",     value:formatCurrency(tStats.income),  color:"#06ffa5",icon:"💰"},
+                {label:"Expenses",   value:formatCurrency(tStats.totalExp), color:"#ff6b35",icon:"💸"},
+                {label:"Net Profit", value:formatCurrency(tStats.profit),   color:tStats.profit>=0?"#06ffa5":"#ff4444",icon:"📈"},
+                {label:"Rides",      value:tStats.rides||"—",               color:"#ffd23f",icon:"🛵"},
+              ].map(c=>(
+                <div key={c.label} style={S.card}>
+                  <div style={{fontSize:20}}>{c.icon}</div>
+                  <div style={{fontSize:10,color:"#666",marginTop:4,letterSpacing:1}}>{c.label.toUpperCase()}</div>
+                  <div style={{fontSize:18,fontWeight:900,color:c.color,marginTop:2}}>{c.value}</div>
+                </div>
+              ))}
+            </div>
+            {(tStats.upi>0||tStats.cash>0)&&(
+              <div style={{...S.card,marginBottom:12}}>
+                <div style={{...S.sec,color:"#aaa"}}>📲 UPI vs CASH — TODAY</div>
+                <div style={{display:"flex",gap:8,marginBottom:8}}>
+                  <div style={{flex:1,background:"#0a0a0f",borderRadius:8,padding:"10px",textAlign:"center",border:"1px solid #06ffa533"}}>
+                    <div style={{fontSize:10,color:"#06ffa5",marginBottom:2}}>📲 UPI</div>
+                    <div style={{fontSize:15,fontWeight:900,color:"#06ffa5"}}>{formatCurrency(tStats.upi)}</div>
+                    <div style={{fontSize:10,color:"#666"}}>{upiPct}%</div>
+                  </div>
+                  <div style={{flex:1,background:"#0a0a0f",borderRadius:8,padding:"10px",textAlign:"center",border:"1px solid #ffd23f33"}}>
+                    <div style={{fontSize:10,color:"#ffd23f",marginBottom:2}}>💵 CASH</div>
+                    <div style={{fontSize:15,fontWeight:900,color:"#ffd23f"}}>{formatCurrency(tStats.cash)}</div>
+                    <div style={{fontSize:10,color:"#666"}}>{100-upiPct}%</div>
+                  </div>
+                </div>
+                <div style={{background:"#222",borderRadius:99,height:8,overflow:"hidden",display:"flex"}}>
+                  <div style={{height:"100%",width:`${upiPct}%`,background:"#06ffa5"}}/>
+                  <div style={{height:"100%",width:`${100-upiPct}%`,background:"#ffd23f"}}/>
+                </div>
+              </div>
+            )}
+            {/* SMART DAILY NEED CARD */}
+            {smartDaily&&(
+              <div style={{...S.card,marginBottom:12,border:`1px solid ${smartDaily.pct>=100?"#06ffa5":"#ff6b35"}66`,background:"linear-gradient(135deg,#1a1a0a,#111118)"}}>
+                {smartDaily.remaining<=0?(
+                  <div style={{textAlign:"center",padding:"6px 0"}}>
+                    <div style={{fontSize:24,marginBottom:4}}>🎉</div>
+                    <div style={{fontSize:14,fontWeight:900,color:"#06ffa5"}}>Monthly Target Achieved!</div>
+                    <div style={{fontSize:11,color:"#666",marginTop:2}}>You've hit ₹{Number(monthTarget.monthly).toLocaleString("en-IN")} this month!</div>
+                  </div>
+                ):(
+                  <>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10}}>
+                      <div>
+                        <div style={{fontSize:10,color:"#aaa",letterSpacing:1,marginBottom:3}}>🎯 TODAY YOU NEED TO EARN</div>
+                        <div style={{fontSize:28,fontWeight:900,color:smartDaily.pct>=100?"#06ffa5":"#ff6b35",lineHeight:1}}>{formatCurrency(smartDaily.needed)}</div>
+                        <div style={{fontSize:10,color:"#666",marginTop:4}}>{smartDaily.daysLeft} days left · ₹{Number(smartDaily.remaining).toLocaleString("en-IN")} remaining</div>
+                      </div>
+                      <div style={{textAlign:"right"}}>
+                        <div style={{fontSize:10,color:"#666",marginBottom:2}}>EARNED TODAY</div>
+                        <div style={{fontSize:18,fontWeight:900,color:smartDaily.pct>=100?"#06ffa5":"#ffd23f"}}>{formatCurrency(smartDaily.todayProfit)}</div>
+                      </div>
+                    </div>
+                    <div style={{background:"#222",borderRadius:99,height:12,overflow:"hidden",marginBottom:6}}>
+                      <div style={{height:"100%",width:`${smartDaily.pct}%`,background:smartDaily.pct>=100?"#06ffa5":"linear-gradient(90deg,#ff6b35,#ffd23f)",borderRadius:99,transition:"width 0.5s"}}/>
+                    </div>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                      <div style={{fontSize:11,fontWeight:700,color:smartDaily.pct>=100?"#06ffa5":smartDaily.gap>0?"#ff6b35":"#06ffa5"}}>
+                        {smartDaily.pct>=100?"✅ Today's goal done! Keep going 💪":smartDaily.gap>0?"⚡ Need "+formatCurrency(smartDaily.gap)+" more today":"✅ Done!"}
+                      </div>
+                      <div style={{fontSize:11,color:"#666"}}>{Math.round(smartDaily.pct)}%</div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {monthTarget.monthly&&(
+              <div style={{...S.card,marginBottom:12,border:"1px solid #ff6b3544"}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                  <span style={{fontSize:11,color:"#ff6b35",letterSpacing:1,fontWeight:700}}>🏆 MONTHLY TARGET</span>
+                  <button onClick={()=>setShowTgtModal(true)} style={{background:"none",border:"none",color:"#666",fontSize:10,cursor:"pointer"}}>EDIT</button>
+                </div>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                  <span style={{fontSize:14,fontWeight:900,color:"#06ffa5"}}>{formatCurrency(mStats.profit)}</span>
+                  <span style={{fontSize:12,color:"#888"}}>of {formatCurrency(monthTarget.monthly)}</span>
+                </div>
+                <div style={{background:"#222",borderRadius:99,height:12,overflow:"hidden"}}>
+                  <div style={{height:"100%",width:`${mPct}%`,background:mPct>=100?"#06ffa5":"linear-gradient(90deg,#ff6b35,#ffd23f)",borderRadius:99,transition:"width 0.5s"}}/>
+                </div>
+                <div style={{fontSize:10,color:mPct>=100?"#06ffa5":"#888",marginTop:4,textAlign:"right"}}>
+                  {mPct>=100?"🎉 Target Achieved!":Math.round(mPct||0)+"% — "+formatCurrency(Math.max(0,Number(monthTarget.monthly)-mStats.profit))+" left"}
+                </div>
+              </div>
+            )}
+            {mDep>0&&(
+              <div style={{...S.card,marginBottom:12,border:"1px solid #4cc9f044"}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                  <div>
+                    <div style={{fontSize:11,color:"#4cc9f0",letterSpacing:1,marginBottom:2}}>🏦 DEPOSITED THIS MONTH</div>
+                    <div style={{fontSize:18,fontWeight:900,color:"#4cc9f0"}}>{formatCurrency(mDep)}</div>
+                  </div>
+                  <div style={{textAlign:"right"}}>
+                    <div style={{fontSize:10,color:"#666",marginBottom:2}}>CASH IN HAND</div>
+                    <div style={{fontSize:16,fontWeight:900,color:mNet>=0?"#ffd23f":"#ff4444"}}>{formatCurrency(mNet)}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+            {tStats.totalExp>0&&(
+              <div style={{...S.card,marginBottom:12}}>
+                <div style={{...S.sec,color:"#ff6b35"}}>💸 TODAY'S EXPENSES</div>
+                {EXPENSE_CATEGORIES.filter(c=>Number(tStats.expenses[c.id]||0)>0).map(c=>(
+                  <div key={c.id} style={{display:"flex",justifyContent:"space-between",marginBottom:5}}>
+                    <span style={{fontSize:11,color:"#ccc"}}>{c.label}</span>
+                    <span style={{fontSize:12,fontWeight:700,color:c.color}}>{formatCurrency(tStats.expenses[c.id])}</span>
+                  </div>
+                ))}
+                <div style={{borderTop:"1px solid #333",marginTop:6,paddingTop:6,display:"flex",justifyContent:"space-between"}}>
+                  <span style={{fontSize:11,color:"#aaa"}}>Total</span>
+                  <span style={{fontSize:13,fontWeight:900,color:"#ff6b35"}}>{formatCurrency(tStats.totalExp)}</span>
+                </div>
+              </div>
+            )}
+            <div style={S.card}>
+              <div style={{...S.sec,color:"#aaa"}}>📈 LAST 7 DAYS PROFIT</div>
+              <div style={{display:"flex",alignItems:"flex-end",gap:6,height:70}}>
+                {last7.map(d=>{
+                  const {profit}=dayData(d);
+                  const pct=Math.max(4,(Math.max(profit,0)/maxP)*100);
+                  const isT=d===today();
+                  return (
+                    <div key={d} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+                      <div style={{fontSize:8,color:"#666"}}>{profit>0?"₹"+Math.round(profit):profit<0?"⚠":""}</div>
+                      <div style={{width:"100%",borderRadius:"3px 3px 0 0",height:`${pct}%`,background:profit<0?"#ff4444":isT?"#ff6b35":"linear-gradient(180deg,#06ffa5,#00b4d8)"}}/>
+                      <div style={{fontSize:8,color:isT?"#ff6b35":"#555"}}>{new Date(d).toLocaleDateString("en",{weekday:"short"})}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ═══ ENTRY ═══ */}
+        {tab==="entry"&&(
+          <div className="screen">
+            <div style={{display:"flex",gap:8,marginBottom:14}}>
+              <input type="date" value={selectedDate} onChange={e=>setSelectedDate(e.target.value)} style={{...S.inp,flex:1}}/>
+              <button onClick={()=>setSelectedDate(today())} style={{background:"#ff6b35",color:"#fff",border:"none",borderRadius:8,padding:"10px 14px",cursor:"pointer",fontWeight:700,fontSize:12}}>TODAY</button>
+            </div>
+            <div style={{...S.card,marginBottom:12}}>
+              <div style={{...S.sec,color:"#06ffa5"}}>💰 INCOME</div>
+              <div style={{marginBottom:10}}>
+                <label style={S.lbl}>TOTAL EARNINGS (₹)</label>
+                <input type="number" placeholder="0.00" value={form.income} onChange={e=>setForm(f=>({...f,income:e.target.value}))} style={{...S.inp,color:"#06ffa5",fontWeight:700,fontSize:18}}/>
+              </div>
+              <div style={{marginBottom:10}}>
+                <label style={S.lbl}>NO. OF RIDES</label>
+                <input type="number" placeholder="0" value={form.rides} onChange={e=>setForm(f=>({...f,rides:e.target.value}))} style={{...S.inp,color:"#ffd23f",fontWeight:700}}/>
+              </div>
+              <div style={{background:"#0a0a0f",borderRadius:10,padding:12,border:"1px solid #333"}}>
+                <div style={{fontSize:11,color:"#aaa",marginBottom:8,letterSpacing:1}}>📲 PAYMENT MODE SPLIT</div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+                  <div>
+                    <label style={{...S.lbl,color:"#06ffa5"}}>📲 UPI (₹)</label>
+                    <input type="number" placeholder="0.00" value={form.upi} onChange={e=>setForm(f=>({...f,upi:e.target.value}))} style={{...S.inp,color:"#06ffa5",fontWeight:700,border:"1px solid #06ffa533"}}/>
+                  </div>
+                  <div>
+                    <label style={{...S.lbl,color:"#ffd23f"}}>💵 CASH (₹)</label>
+                    <input type="number" placeholder="0.00" value={form.cash} onChange={e=>setForm(f=>({...f,cash:e.target.value}))} style={{...S.inp,color:"#ffd23f",fontWeight:700,border:"1px solid #ffd23f33"}}/>
+                  </div>
+                </div>
+                {(Number(form.upi||0)+Number(form.cash||0)>0)&&(()=>{
+                  const t=Number(form.upi||0)+Number(form.cash||0);
+                  const up=Math.round((Number(form.upi||0)/t)*100);
+                  return (
+                    <div style={{marginTop:10}}>
+                      <div style={{background:"#222",borderRadius:99,height:6,overflow:"hidden",display:"flex"}}>
+                        <div style={{height:"100%",width:`${up}%`,background:"#06ffa5"}}/>
+                        <div style={{height:"100%",width:`${100-up}%`,background:"#ffd23f"}}/>
+                      </div>
+                      <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
+                        <span style={{fontSize:9,color:"#06ffa5"}}>UPI {up}%</span>
+                        <span style={{fontSize:9,color:"#ffd23f"}}>Cash {100-up}%</span>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+            <div style={{...S.card,marginBottom:12}}>
+              <div style={{...S.sec,color:"#ff6b35"}}>💸 EXPENSES</div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+                {EXPENSE_CATEGORIES.map(c=>(
+                  <div key={c.id}>
+                    <label style={S.lbl}>{c.label}</label>
+                    <input type="number" placeholder="0.00" value={form.expenses[c.id]} onChange={e=>setForm(f=>({...f,expenses:{...f.expenses,[c.id]:e.target.value}}))} style={{...S.inp,color:c.color,fontWeight:700,border:`1px solid ${c.color}33`}}/>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {(form.income||Object.values(form.expenses).some(v=>v))&&(
+              <div style={{...S.card,marginBottom:12,border:"1px solid #ff6b3533",background:"#1a1a2e"}}>
+                <div style={{...S.sec,color:"#aaa"}}>👁 PREVIEW</div>
+                {[
+                  {label:"Income",        val:Number(form.income||0),color:"#06ffa5"},
+                  {label:"UPI",           val:Number(form.upi||0),color:"#06ffa5"},
+                  {label:"Cash",          val:Number(form.cash||0),color:"#ffd23f"},
+                  {label:"Total Expenses",val:EXPENSE_CATEGORIES.reduce((s,c)=>s+Number(form.expenses[c.id]||0),0),color:"#ff6b35"},
+                  {label:"Net Profit",    val:Number(form.income||0)-EXPENSE_CATEGORIES.reduce((s,c)=>s+Number(form.expenses[c.id]||0),0),color:"#ffd23f"},
+                ].map(r=>(
+                  <div key={r.label} style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                    <span style={{fontSize:11,color:"#aaa"}}>{r.label}</span>
+                    <span style={{fontSize:13,fontWeight:900,color:r.color}}>{formatCurrency(r.val)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button onClick={saveEntry} style={{...S.btn(saved?"#06ffa5":"linear-gradient(135deg,#ff6b35,#ffd23f)"),transition:"all 0.3s"}}>
+              {saved?"✅ SAVED!":"💾 SAVE ENTRY"}
+            </button>
+          </div>
+        )}
+
+        {/* ═══ BANK ═══ */}
+        {tab==="bank"&&(
+          <div className="screen">
+            <div style={{display:"flex",gap:8,marginBottom:14}}>
+              <input type="month" value={currentMonth} onChange={e=>setSelectedDate(e.target.value+"-01")} style={{...S.inp,flex:1}}/>
+            </div>
+            <div style={{...S.card,marginBottom:14,border:"1px solid #4cc9f044"}}>
+              <div style={{...S.sec,color:"#4cc9f0"}}>🏦 BANK SUMMARY — {new Date(selectedDate).toLocaleDateString("en",{month:"long",year:"numeric"}).toUpperCase()}</div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+                {[{label:"Total Profit",val:mStats.profit,color:"#06ffa5"},{label:"Deposited",val:mDep,color:"#4cc9f0"},{label:"In Hand",val:mNet,color:mNet>=0?"#ffd23f":"#ff4444"}].map(c=>(
+                  <div key={c.label} style={{background:"#0a0a0f",borderRadius:8,padding:"10px 6px",textAlign:"center"}}>
+                    <div style={{fontSize:9,color:"#666",marginBottom:4}}>{c.label.toUpperCase()}</div>
+                    <div style={{fontSize:13,fontWeight:900,color:c.color}}>{formatCurrency(c.val)}</div>
+                  </div>
+                ))}
+              </div>
+              {mStats.profit>0&&(
+                <div style={{marginTop:12}}>
+                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                    <span style={{fontSize:10,color:"#666"}}>Deposited {Math.round(Math.min(100,(mDep/mStats.profit)*100))}%</span>
+                    <span style={{fontSize:10,color:"#4cc9f0"}}>{formatCurrency(mDep)} / {formatCurrency(mStats.profit)}</span>
+                  </div>
+                  <div style={{background:"#222",borderRadius:99,height:8,overflow:"hidden"}}>
+                    <div style={{height:"100%",width:`${Math.min(100,(mDep/mStats.profit)*100)}%`,background:"linear-gradient(90deg,#4cc9f0,#00b4d8)",borderRadius:99}}/>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div style={{...S.card,marginBottom:14}}>
+              <div style={{...S.sec,color:"#4cc9f0"}}>➕ ADD DEPOSIT</div>
+              <div style={{marginBottom:10}}>
+                <label style={S.lbl}>AMOUNT (₹)</label>
+                <input type="number" placeholder="0.00" value={depositForm.amount} onChange={e=>setDepositForm(f=>({...f,amount:e.target.value}))} style={{...S.inp,color:"#4cc9f0",fontWeight:700,fontSize:18,border:"1px solid #4cc9f044"}}/>
+              </div>
+              <div style={{marginBottom:10}}>
+                <label style={S.lbl}>DATE</label>
+                <input type="date" value={depositForm.date} onChange={e=>setDepositForm(f=>({...f,date:e.target.value}))} style={S.inp}/>
+              </div>
+              <div style={{marginBottom:14}}>
+                <label style={S.lbl}>NOTE (OPTIONAL)</label>
+                <input type="text" placeholder="e.g. Weekly savings..." value={depositForm.note} onChange={e=>setDepositForm(f=>({...f,note:e.target.value}))} style={S.inp}/>
+              </div>
+              <button onClick={addDeposit} style={{...S.btn(depSaved?"#06ffa5":"linear-gradient(135deg,#4cc9f0,#00b4d8)"),transition:"all 0.3s"}}>
+                {depSaved?"✅ ADDED!":"🏦 ADD DEPOSIT"}
+              </button>
+            </div>
+            <div style={S.card}>
+              <div style={{...S.sec,color:"#aaa"}}>📋 DEPOSIT HISTORY</div>
+              {monthDeps(currentMonth).length===0?(
+                <div style={{textAlign:"center",color:"#555",fontSize:12,padding:"20px 0"}}>No deposits this month</div>
+              ):[...monthDeps(currentMonth)].sort((a,b)=>b.date.localeCompare(a.date)).map(dep=>(
+                <div key={dep.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 0",borderBottom:"1px solid #1a1a2e"}}>
+                  <div>
+                    <div style={{fontSize:13,fontWeight:900,color:"#4cc9f0"}}>{formatCurrency(dep.amount)}</div>
+                    <div style={{fontSize:10,color:"#666"}}>{new Date(dep.date).toLocaleDateString("en-IN",{day:"numeric",month:"short"})}{dep.note&&<span style={{color:"#888",marginLeft:6}}>· {dep.note}</span>}</div>
+                  </div>
+                  <button onClick={()=>delDeposit(dep.id)} style={{background:"#ff444422",border:"1px solid #ff444444",borderRadius:6,color:"#ff4444",padding:"4px 10px",cursor:"pointer",fontSize:11}}>✕</button>
+                </div>
+              ))}
+              {monthDeps(currentMonth).length>0&&(
+                <div style={{display:"flex",justifyContent:"space-between",paddingTop:10}}>
+                  <span style={{fontSize:12,color:"#aaa",fontWeight:700}}>TOTAL</span>
+                  <span style={{fontSize:14,fontWeight:900,color:"#4cc9f0"}}>{formatCurrency(mDep)}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ═══ SAVINGS ═══ */}
+        {tab==="savings"&&(
+          <div className="screen">
+            <div style={{display:"flex",gap:8,marginBottom:14}}>
+              {[{id:"goals",label:"🎯 Goals"},{id:"add",label:"➕ Add"},{id:"history",label:"📋 History"}].map(t=>(
+                <button key={t.id} onClick={()=>setSgTab(t.id)} style={{flex:1,padding:"10px 4px",border:"none",borderRadius:8,cursor:"pointer",fontSize:11,fontWeight:700,background:sgTab===t.id?"#a78bfa22":"#111118",color:sgTab===t.id?"#a78bfa":"#666",outline:sgTab===t.id?"1px solid #a78bfa":"1px solid #222"}}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            {sgTab==="goals"&&(
+              <div>
+                <div style={{...S.card,marginBottom:14,border:"1px solid #a78bfa44",background:"linear-gradient(135deg,#1a1a2e,#111118)"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                    <div>
+                      <div style={{fontSize:11,color:"#a78bfa",letterSpacing:1,marginBottom:2}}>💰 TOTAL SAVINGS</div>
+                      <div style={{fontSize:24,fontWeight:900,color:"#a78bfa"}}>{formatCurrency(allSaved())}</div>
+                    </div>
+                    <div style={{textAlign:"right"}}>
+                      <div style={{fontSize:10,color:"#666",marginBottom:2}}>ACTIVE GOALS</div>
+                      <div style={{fontSize:20,fontWeight:900,color:"#ffd23f"}}>{goals.length}</div>
+                    </div>
+                  </div>
+                </div>
+                <button onClick={()=>setShowSgModal(true)} style={{...S.btn("linear-gradient(135deg,#a78bfa,#7c3aed)","#fff"),marginBottom:14}}>💰 CREATE NEW GOAL</button>
+                {goals.length===0?(
+                  <div style={{...S.card,textAlign:"center",color:"#555",padding:"30px 0"}}>
+                    <div style={{fontSize:30,marginBottom:8}}>💰</div>
+                    <div style={{fontSize:12}}>No savings goals yet.</div>
+                  </div>
+                ):goals.map(goal=>{
+                  const sv=goalSaved(goal.id),tg=Number(goal.target),pct=Math.min(100,(sv/tg)*100);
+                  return (
+                    <div key={goal.id} style={{...S.card,marginBottom:12,border:`1px solid ${pct>=100?"#06ffa5":"#a78bfa"}44`}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
+                        <div>
+                          <div style={{fontSize:14,fontWeight:900,color:pct>=100?"#06ffa5":"#a78bfa"}}>{goal.name}</div>
+                          {goal.deadline&&<div style={{fontSize:10,color:"#666"}}>🗓 {new Date(goal.deadline).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</div>}
+                        </div>
+                        <button onClick={()=>delGoal(goal.id)} style={{background:"#ff444422",border:"1px solid #ff444433",borderRadius:6,color:"#ff4444",padding:"3px 8px",cursor:"pointer",fontSize:10}}>✕</button>
+                      </div>
+                      <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                        <span style={{fontSize:16,fontWeight:900,color:"#a78bfa"}}>{formatCurrency(sv)}</span>
+                        <span style={{fontSize:12,color:"#888"}}>of {formatCurrency(tg)}</span>
+                      </div>
+                      <div style={{background:"#222",borderRadius:99,height:10,overflow:"hidden",marginBottom:6}}>
+                        <div style={{height:"100%",width:`${pct}%`,background:pct>=100?"#06ffa5":"linear-gradient(90deg,#a78bfa,#7c3aed)",borderRadius:99,transition:"width 0.5s"}}/>
+                      </div>
+                      <div style={{display:"flex",justifyContent:"space-between"}}>
+                        <span style={{fontSize:10,color:pct>=100?"#06ffa5":"#888"}}>{pct>=100?"🎉 Goal Achieved!":Math.round(pct)+"% saved"}</span>
+                        {pct<100&&<span style={{fontSize:10,color:"#666"}}>{formatCurrency(tg-sv)} left</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {sgTab==="add"&&(
+              <div style={S.card}>
+                <div style={{...S.sec,color:"#a78bfa"}}>➕ ADD SAVINGS AMOUNT</div>
+                {goals.length===0?(
+                  <div style={{textAlign:"center",color:"#555",fontSize:12,padding:"20px 0"}}>
+                    Create a savings goal first!
+                    <button onClick={()=>setShowSgModal(true)} style={{display:"block",margin:"10px auto 0",background:"#a78bfa22",border:"1px solid #a78bfa",borderRadius:8,color:"#a78bfa",padding:"8px 16px",cursor:"pointer",fontSize:12,fontWeight:700}}>+ Create Goal</button>
+                  </div>
+                ):(
+                  <>
+                    <div style={{marginBottom:12}}>
+                      <label style={S.lbl}>SELECT GOAL</label>
+                      <select value={saForm.goalId} onChange={e=>setSaForm(f=>({...f,goalId:e.target.value}))} style={{...S.inp,color:"#a78bfa"}}>
+                        <option value="">-- Select a goal --</option>
+                        {goals.map(g=><option key={g.id} value={g.id}>{g.name} ({formatCurrency(goalSaved(g.id))} / {formatCurrency(g.target)})</option>)}
+                      </select>
+                    </div>
+                    <div style={{marginBottom:12}}>
+                      <label style={S.lbl}>AMOUNT (₹)</label>
+                      <input type="number" placeholder="0.00" value={saForm.amount} onChange={e=>setSaForm(f=>({...f,amount:e.target.value}))} style={{...S.inp,color:"#a78bfa",fontWeight:700,fontSize:18,border:"1px solid #a78bfa44"}}/>
+                    </div>
+                    <div style={{marginBottom:12}}>
+                      <label style={S.lbl}>DATE</label>
+                      <input type="date" value={saForm.date} onChange={e=>setSaForm(f=>({...f,date:e.target.value}))} style={S.inp}/>
+                    </div>
+                    <div style={{marginBottom:16}}>
+                      <label style={S.lbl}>NOTE (OPTIONAL)</label>
+                      <input type="text" placeholder="e.g. From today's rides..." value={saForm.note} onChange={e=>setSaForm(f=>({...f,note:e.target.value}))} style={S.inp}/>
+                    </div>
+                    <button onClick={addSaving} style={{...S.btn(savSaved?"#06ffa5":"linear-gradient(135deg,#a78bfa,#7c3aed)","#fff"),transition:"all 0.3s"}}>
+                      {savSaved?"✅ SAVED!":"💰 ADD TO SAVINGS"}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {sgTab==="history"&&(
+              <div style={S.card}>
+                <div style={{...S.sec,color:"#aaa"}}>📋 SAVINGS HISTORY</div>
+                {savingsEntries.length===0?(
+                  <div style={{textAlign:"center",color:"#555",fontSize:12,padding:"20px 0"}}>No savings entries yet</div>
+                ):[...savingsEntries].sort((a,b)=>b.date.localeCompare(a.date)).map(entry=>{
+                  const goal=savingsGoals[entry.goalId];
+                  return (
+                    <div key={entry.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 0",borderBottom:"1px solid #1a1a2e"}}>
+                      <div>
+                        <div style={{fontSize:12,color:"#a78bfa",fontWeight:700}}>{goal?goal.name:"Deleted Goal"}</div>
+                        <div style={{fontSize:10,color:"#666"}}>{new Date(entry.date).toLocaleDateString("en-IN",{day:"numeric",month:"short"})}{entry.note&&<span style={{marginLeft:6}}>· {entry.note}</span>}</div>
+                      </div>
+                      <span style={{fontSize:13,fontWeight:900,color:"#a78bfa"}}>{formatCurrency(entry.amount)}</span>
+                    </div>
+                  );
+                })}
+                {savingsEntries.length>0&&(
+                  <div style={{display:"flex",justifyContent:"space-between",paddingTop:10}}>
+                    <span style={{fontSize:12,color:"#aaa",fontWeight:700}}>TOTAL SAVED</span>
+                    <span style={{fontSize:14,fontWeight:900,color:"#a78bfa"}}>{formatCurrency(allSaved())}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ═══ MONTHLY ═══ */}
+        {tab==="monthly"&&(
+          <div className="screen">
+            <div style={{display:"flex",gap:8,marginBottom:14}}>
+              <input type="month" value={currentMonth} onChange={e=>setSelectedDate(e.target.value+"-01")} style={{...S.inp,flex:1}}/>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+              {[
+                {label:"Total Income",   value:formatCurrency(mStats.income),  color:"#06ffa5",icon:"💰"},
+                {label:"Total Expenses", value:formatCurrency(mStats.totalExp), color:"#ff6b35",icon:"💸"},
+                {label:"Pure Profit",    value:formatCurrency(mStats.profit),   color:mStats.profit>=0?"#06ffa5":"#ff4444",icon:"🏆"},
+                {label:"Bank Deposited", value:formatCurrency(mDep),            color:"#4cc9f0",icon:"🏦"},
+                {label:"Cash In Hand",   value:formatCurrency(mNet),            color:mNet>=0?"#ffd23f":"#ff4444",icon:"💵"},
+                {label:"Total Saved",    value:formatCurrency(allSaved()),       color:"#a78bfa",icon:"💰"},
+                {label:"Total Rides",    value:mStats.rides||"—",               color:"#c77dff",icon:"🛵"},
+                {label:"Avg Daily",      value:mStats.days?formatCurrency(mStats.profit/mStats.days):"—",color:"#ffd23f",icon:"📊"},
+              ].map(c=>(
+                <div key={c.label} style={S.card}>
+                  <div style={{fontSize:18}}>{c.icon}</div>
+                  <div style={{fontSize:9,color:"#666",marginTop:3,letterSpacing:1}}>{c.label.toUpperCase()}</div>
+                  <div style={{fontSize:15,fontWeight:900,color:c.color,marginTop:2}}>{c.value}</div>
+                </div>
+              ))}
+            </div>
+            {(mStats.upi>0||mStats.cash>0)&&(
+              <div style={{...S.card,marginBottom:12}}>
+                <div style={{...S.sec,color:"#aaa"}}>📲 UPI vs CASH — THIS MONTH</div>
+                <div style={{display:"flex",gap:8,marginBottom:8}}>
+                  <div style={{flex:1,background:"#0a0a0f",borderRadius:8,padding:"10px",textAlign:"center",border:"1px solid #06ffa533"}}>
+                    <div style={{fontSize:10,color:"#06ffa5",marginBottom:2}}>📲 UPI</div>
+                    <div style={{fontSize:14,fontWeight:900,color:"#06ffa5"}}>{formatCurrency(mStats.upi)}</div>
+                    <div style={{fontSize:10,color:"#666"}}>{mUpiPct}%</div>
+                  </div>
+                  <div style={{flex:1,background:"#0a0a0f",borderRadius:8,padding:"10px",textAlign:"center",border:"1px solid #ffd23f33"}}>
+                    <div style={{fontSize:10,color:"#ffd23f",marginBottom:2}}>💵 CASH</div>
+                    <div style={{fontSize:14,fontWeight:900,color:"#ffd23f"}}>{formatCurrency(mStats.cash)}</div>
+                    <div style={{fontSize:10,color:"#666"}}>{100-mUpiPct}%</div>
+                  </div>
+                </div>
+                <div style={{background:"#222",borderRadius:99,height:8,overflow:"hidden",display:"flex"}}>
+                  <div style={{height:"100%",width:`${mUpiPct}%`,background:"#06ffa5"}}/>
+                  <div style={{height:"100%",width:`${100-mUpiPct}%`,background:"#ffd23f"}}/>
+                </div>
+              </div>
+            )}
+            {monthTarget.monthly?(
+              <div style={{...S.card,marginBottom:12,border:"1px solid #ff6b3544"}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                  <span style={{fontSize:11,color:"#ff6b35",letterSpacing:1,fontWeight:700}}>🎯 MONTHLY TARGET</span>
+                  <button onClick={()=>setShowTgtModal(true)} style={{background:"none",border:"none",color:"#666",fontSize:10,cursor:"pointer"}}>CHANGE</button>
+                </div>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                  <span style={{fontSize:14,fontWeight:900,color:"#06ffa5"}}>{formatCurrency(mStats.profit)}</span>
+                  <span style={{fontSize:12,color:"#888"}}>of {formatCurrency(monthTarget.monthly)}</span>
+                </div>
+                <div style={{background:"#222",borderRadius:99,height:12,overflow:"hidden"}}>
+                  <div style={{height:"100%",width:`${mPct}%`,background:mPct>=100?"#06ffa5":"linear-gradient(90deg,#ff6b35,#ffd23f)",borderRadius:99}}/>
+                </div>
+                <div style={{fontSize:10,color:mPct>=100?"#06ffa5":"#888",marginTop:4,textAlign:"right"}}>
+                  {mPct>=100?"🎉 Target Achieved!":Math.round(mPct||0)+"% — "+formatCurrency(Math.max(0,Number(monthTarget.monthly)-mStats.profit))+" remaining"}
+                </div>
+              </div>
+            ):(
+              <button onClick={()=>setShowTgtModal(true)} style={{...S.btn("linear-gradient(135deg,#ff6b35,#ffd23f)"),marginBottom:12}}>🎯 SET MONTHLY TARGET</button>
+            )}
+            <div style={{...S.card,marginBottom:12}}>
+              <div style={{...S.sec,color:"#ff6b35"}}>💸 EXPENSE BREAKDOWN</div>
+              {EXPENSE_CATEGORIES.map(c=>{
+                const val=mStats.expBreakdown[c.id]||0;
+                const pct=mStats.totalExp?(val/mStats.totalExp)*100:0;
+                return (
+                  <div key={c.id} style={{marginBottom:8}}>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:3}}>
+                      <span style={{fontSize:11,color:"#ccc"}}>{c.label}</span>
+                      <span style={{fontSize:12,fontWeight:700,color:c.color}}>{formatCurrency(val)}</span>
+                    </div>
+                    <div style={{background:"#222",borderRadius:99,height:4}}>
+                      <div style={{height:"100%",width:`${pct}%`,background:c.color,borderRadius:99}}/>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={S.card}>
+              <div style={{...S.sec,color:"#aaa"}}>📋 DAILY RECORDS</div>
+              {Object.keys(entries).filter(d=>d.startsWith(currentMonth)).sort((a,b)=>b.localeCompare(a)).map(d=>{
+                const dd=dayData(d);
+                return (
+                  <div key={d} onClick={()=>{setSelectedDate(d);setTab("entry");}} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 0",borderBottom:"1px solid #1a1a2e",cursor:"pointer"}}>
+                    <div>
+                      <div style={{fontSize:12,color:"#ccc"}}>{new Date(d).toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}</div>
+                      <div style={{fontSize:10,color:"#666"}}>{dd.rides} rides · Exp: {formatCurrency(dd.totalExp)}</div>
+                    </div>
+                    <div style={{textAlign:"right"}}>
+                      <div style={{fontSize:13,fontWeight:900,color:dd.profit>=0?"#06ffa5":"#ff4444"}}>{formatCurrency(dd.profit)}</div>
+                      <div style={{fontSize:10,color:"#666"}}>Inc: {formatCurrency(dd.income)}</div>
+                    </div>
+                  </div>
+                );
+              })}
+              {!Object.keys(entries).some(d=>d.startsWith(currentMonth))&&(
+                <div style={{textAlign:"center",color:"#555",fontSize:12,padding:"20px 0"}}>No entries this month</div>
+              )}
+            </div>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
